@@ -1,0 +1,23 @@
+[
+    {
+        "code": "MAT-TYT-001",
+        "exam_type": "TYT",
+        "subject": "MATHEMATICS",
+        "topic": "Temel Kavramlar",
+        "subtopic": "Sayı Kümeleri"
+    },
+    {
+        "code": "MAT-TYT-002",
+        "exam_type": "TYT",
+        "subject": "MATHEMATICS",
+        "topic": "Üslü Sayılar",
+        "subtopic": "Üslü İfadelerin Özellikleri"
+    },
+    {
+        "code": "FIZ-AYT-001",
+        "exam_type": "AYT",
+        "subject": "PHYSICS",
+        "topic": "Kuvvet ve Hareket",
+        "subtopic": "Bağıl Hareket"
+    }
+]

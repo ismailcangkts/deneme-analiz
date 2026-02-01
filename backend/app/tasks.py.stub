@@ -1,0 +1,21 @@
+# ... existing tasks
+from app.services.karne_parser import karne_parser
+
+@shared_task(bind=True)
+def process_karne(self, exam_id, file_path):
+    try:
+        # Assuming file is stored locally or in minio. 
+        # For simplicity in this sprint, let's assume valid file path/url or pass bytes? 
+        # Passing bytes to celery is bad. 
+        # Better: Upload file to MinIO temp, pass key.
+        
+        # Retriving file from MinIO
+        bucket_name = minio_client.bucket_name
+        response = minio_client.s3.get_object(Bucket=bucket_name, Key=file_path)
+        file_content = response['Body'] # StreamingBody
+        
+        result = karne_parser.parse_and_save(exam_id, file_content)
+        return result
+    except Exception as e:
+        print(f"Karne parsing error: {e}")
+        raise e
