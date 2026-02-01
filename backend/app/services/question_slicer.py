@@ -190,7 +190,7 @@ class QuestionSlicer:
 
             # If no boxes found, return original
             if not valid_boxes:
-                return [image_bytes]
+                return [(image_bytes, "")]
 
             # Crop final images from the ACTUAL original color image
             original_pil = Image.open(io.BytesIO(image_bytes))
@@ -202,6 +202,10 @@ class QuestionSlicer:
             # Convert to a processing queue to allow dynamic appending of split parts
             processing_queue = list(valid_boxes)
             processed_count = 0
+            
+            # Context Buffer (To store passages/instructions)
+            passage_buffer = None
+            passage_remaining_count = 0 # How many questions does this passage apply to?
             
             # Using a while loop so we can append new boxes (split parts) to the end
             i = 0
@@ -422,6 +426,6 @@ class QuestionSlicer:
 
         except Exception as e:
             print(f"CV2 Slicing error: {e}")
-            return [image_bytes]
+            return [(image_bytes, "")]
 
 question_slicer = QuestionSlicer()
