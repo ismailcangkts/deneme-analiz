@@ -1,4 +1,5 @@
 from rest_framework import viewsets, permissions, status
+from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.decorators import action, api_view, permission_classes, authentication_classes
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
@@ -149,11 +150,12 @@ class ExamViewSet(viewsets.ModelViewSet):
 
         return Response({'status': 'Files uploaded and processing started', 'files': results})
 
-    @action(detail=True, methods=['post'], url_path='questions/upload')
+    @action(detail=True, methods=['post'], url_path='questions/upload', parser_classes=[MultiPartParser, FormParser], permission_classes=[AllowAny])
     def upload_questions(self, request, pk=None):
         import io
         import pdf2image
-        from app.services.question_slicer import question_slicer
+        from app.services.question_slicer import RoboflowQuestionSlicer
+        import os
         
         exam = self.get_object()
         files = request.FILES.getlist('images')
@@ -242,50 +244,62 @@ class ExamViewSet(viewsets.ModelViewSet):
                         image.save(img_byte_arr, format='JPEG')
                         page_bytes = img_byte_arr.getvalue()
                         
-                        # Slice the page (Returns list of tuples: (bytes, text))
-                        slices = question_slicer.slice_page(page_bytes)
+                        # Roboflow PDF Processing
+                        import tempfile
                         
-                        import re
+                        # Save page image to temp file
+                        with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as tmp_page:
+                            image.save(tmp_page, format='JPEG')
+                            tmp_page_path = tmp_page.name
                         
-                        for slice_bytes, slice_text in slices:
-                            raw_slice_counter += 1
+                        try:
+                            # Slice with Roboflow
+                            slicer = RoboflowQuestionSlicer()
                             
-                            # SKIP EXTRA SOCIAL QUESTIONS (21-25)
-                            # Logic: If we find a question number 21-25 AND we are deep in the exam (slice > 50)
-                            # We assume it's the extra Philosophy/Religion section.
-                            # Standard TYT: Social 1-20 (Global 41-60). Extra 21-25 (Global 61-65).
-                            
-                            is_extra = False
-                            if raw_slice_counter > 40: # Only check after Turkish section
-                                try:
-                                    # Find leading number "21." or "21 "
-                                    match = re.search(r'^(\d+)', slice_text.strip())
-                                    if match:
-                                        found_num = int(match.group(1))
-                                        if 21 <= found_num <= 25:
-                                            # It's definitely an extra question
-                                            is_extra = True
-                                except:
-                                    pass
-                            
-                            # Fallback: Count-based check (in case OCR failed to read number)
-                            if 61 <= raw_slice_counter <= 65:
-                                is_extra = True
-
-                            if is_extra:
-                                continue
+                            with tempfile.TemporaryDirectory() as temp_output_dir:
+                                sliced_paths = slicer.slice_image(tmp_page_path, temp_output_dir)
                                 
-                            save_question_slice(slice_bytes, f"{file_obj.name}_p{page_idx}")
+                                for slice_path in sliced_paths:
+                                    with open(slice_path, 'rb') as f:
+                                        slice_bytes = f.read()
+                                        
+                                        # TODO: Roboflow returns pure image, no text yet.
+                                        # We need to trust the order or OCR later.
+                                        # For 'is_extra' logic, we might need a quick OCR check or just disable it for now.
+                                        
+                                        # Disabling 'is_extra' logic for now as Roboflow doesn't return text immediately without extra call.
+                                        # Focusing on pure visual slicing.
+                                        
+                                        save_question_slice(slice_bytes, f"{file_obj.name}_p{page_idx}_{os.path.basename(slice_path)}")
+                                        
+                        finally:
+                            if os.path.exists(tmp_page_path):
+                                os.remove(tmp_page_path)
 
                 else:
                     # Standard Image Upload
-                    file_content = file_obj.read()
+                    # Write to temp file for Roboflow
+                    import tempfile
+                    with tempfile.NamedTemporaryFile(delete=False, suffix=f".{file_obj.name.split('.')[-1]}") as tmp:
+                        for chunk in file_obj.chunks():
+                            tmp.write(chunk)
+                        tmp_path = tmp.name
                     
-                    # Slice the image (in case user uploaded a full page photo)
-                    slices = question_slicer.slice_page(file_content)
-                    
-                    for slice_bytes in slices:
-                        save_question_slice(slice_bytes, file_obj.name)
+                    try:
+                        # Slice with Roboflow
+                        slicer = RoboflowQuestionSlicer()
+                        
+                        # Create a temp dir for slices
+                        with tempfile.TemporaryDirectory() as temp_output_dir:
+                            sliced_paths = slicer.slice_image(tmp_path, temp_output_dir)
+                            
+                            for slice_path in sliced_paths:
+                                with open(slice_path, 'rb') as f:
+                                    slice_bytes = f.read()
+                                    save_question_slice(slice_bytes, os.path.basename(slice_path))
+                    finally:
+                        if os.path.exists(tmp_path):
+                            os.remove(tmp_path)
                 
             except Exception as e:
                 # Log error but maybe continue? Or fail hard?
